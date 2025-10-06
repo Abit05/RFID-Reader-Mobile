@@ -1,57 +1,122 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useState, useEffect} from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert} from 'react-native';
-import NfcManager, { NfcEvents, Ndef} from 'react-native-nfc-manager';
+import NfcManager, { NfcEvents, TagEvent} from 'react-native-nfc-manager';
+import { useAuth } from '../context/AuthContext';
+import { API_CONFIG, ENDPOINTS } from '../services/api';
 
-type Employee = {
-  uid: string;
-  first_name: string;
-  last_name: string;
-  phone_number : string;
-}
-
-type AppState = {
-  data: Employee[];
-  loading: boolean;
-  error: string | null;
-}
-
-export default function NFCScreen (){
+export default function NFCLoginScreen({ navigation }: { navigation: any }) {
+  const { employeeLogin } = useAuth();
   const [hasNfc, setHasNfc] = useState <boolean | null> (null);
   const [enabled, setEnabled] = useState <boolean | null> (null);
-  const [tag, setTag] = useState(null);
   const [isReading, setIsReading] = useState(false);
   const [logs, setLogs] = useState<string[]>([]); 
-  const addLog = (message: string) => {
-    setLogs(prev => [`[${new Date().toLocaleTimeString()}] ${message}`, ...prev.slice(0, 9)]);
+
+  const convertUidToString = (uid: any): string => {
+    try {
+      if (typeof uid === 'string') {
+        return uid;
+      } else if (Array.isArray(uid)) {
+        return uid.map(byte => byte.toString(16).padStart(2, '0')).join(':').toUpperCase();
+      } else if (typeof uid === 'object' && uid.value) {
+        return convertUidToString(uid.value);
+      } else {
+        addLog(`UID format: ${typeof uid}, value: ${JSON.stringify(uid)}`);
+        return String(uid);
+      }
+    } catch (error) {
+      addLog(`Error converting UID: ${error}`);
+      return 'unknown';
+    }
   };
 
-  const [state,setState] = useState<AppState>({
-    data: [],
-    loading: true,
-    error: null
-  });
+  const addLog = (message: string) => {
+    setLogs(prev => [`[${new Date().toLocaleTimeString()}] ${message}`, ...prev.slice(0, 9)]);
+  };  
 
   const getErrorMessage = (error : unknown): string => {
     if (error instanceof Error) return error.message;
     if (typeof error === 'string') return error;
-    return 'An Unknown Error Occured'
-  }
+    return 'An Unknown Error Occured';
+  };
 
-  const fetchData = async () => {
+  const handleNFCLogin = async (uid: string) => {
     try {
-      const response = await fetch('http://192.168.137.1:5000/employees');
-      if (!response.ok) throw new Error('HTTP error! status: ${response.status}');
-      const employees: Employee[] = await response.json();
-      setState({data : employees, loading: false, error: null});
+      addLog(`Attempting NFC login with UID: ${uid}`);
+      
+      const response = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.AUTH.NFC_LOGIN}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ uid }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        await employeeLogin(data.token, { ...data.employee, type: 'employee' });
+        addLog(`NFC Login successful: ${data.employee.first_name} ${data.employee.last_name}`);
+        Alert.alert('Success', `Welcome ${data.employee.first_name} ${data.employee.last_name}!`);
+      } else {
+        addLog(`NFC Login failed: ${data.error}`);
+        
+        if (data.error.includes('not found')) {
+          Alert.alert(
+            'RFID Not Registered',
+            'This RFID card is not registered to any employee. Please contact administrator.',
+            [
+              { text: 'OK', style: 'default' },
+            ]
+          );
+        } else {
+          Alert.alert('Login Failed', data.error);
+        }
+      }
     } catch (error) {
-      setState(prevState => ({...prevState, error : getErrorMessage(error), loading : false}));
+      addLog(`NFC Login error: ${error}`);
+      Alert.alert('Error', 'Failed to process NFC login');
     }
-  }
-  
-  useEffect(() => {
-    fetchData();
-  },[]);
+  };
+
+  const startReading = async () => {
+    try {
+      setIsReading(true);
+      addLog('Starting NFC reading for login...');
+      
+      await NfcManager.registerTagEvent();
+      
+      NfcManager.setEventListener(NfcEvents.DiscoverTag, (discoveredTag: TagEvent) => {
+        addLog('RFID tag discovered!');
+        if (discoveredTag.id) {
+          const uid = convertUidToString(discoveredTag.id);
+          handleNFCLogin(uid);
+        }
+        stopReading();
+      });
+
+      NfcManager.setEventListener(NfcEvents.SessionClosed, () => {
+        addLog('NFC session closed');
+        setIsReading(false);
+      });
+
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      Alert.alert('Error', errorMessage);
+      setIsReading(false);
+    }
+  };
+
+  const stopReading = async () => {
+    try {
+      await NfcManager.unregisterTagEvent();
+      setIsReading(false);
+      addLog('Stopped NFC reading');
+    } catch (error) {
+      const errorMessage =  getErrorMessage(error);
+      Alert.alert('Error', errorMessage);
+    }
+  };
 
   useEffect(() => {
     const checkNfc = async () => {
@@ -75,63 +140,10 @@ export default function NFCScreen (){
     return () => {
       NfcManager.setEventListener(NfcEvents.DiscoverTag, null);
       NfcManager.setEventListener(NfcEvents.SessionClosed, null);
+      stopReading();
     };
   }, []);
-  
-  const startReading = async () => {
-    try {
-      setIsReading(true);
-      addLog('Starting NFC reading...');
-      
-      await NfcManager.registerTagEvent();
-      
-      // eslint-disable-next-line @typescript-eslint/no-shadow
-      NfcManager.setEventListener(NfcEvents.DiscoverTag, (tag : any) => {
-        addLog('Tag discovered!');
-        setTag(tag);
-        parseNdefMessage(tag);
-      });
 
-      NfcManager.setEventListener(NfcEvents.SessionClosed, () => {
-        addLog('Session closed');
-        setIsReading(false);
-      });
-
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      Alert.alert('Error', errorMessage);
-    }
-  };
-
-  const stopReading = async () => {
-    try {
-      await NfcManager.unregisterTagEvent();
-      setIsReading(false);
-      addLog('Stopped NFC reading');
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      Alert.alert('Error', errorMessage);
-    }
-  };
-
-  // eslint-disable-next-line @typescript-eslint/no-shadow
-  const parseNdefMessage = (tag: { ndefMessage: { payload: Uint8Array<ArrayBufferLike>; }[]; }) => {
-    if (tag.ndefMessage && tag.ndefMessage.length > 0) {
-      const ndefRecords = tag.ndefMessage.map((record: { payload: Uint8Array<ArrayBufferLike>; }) => {
-        try {
-          return Ndef.text.decodePayload(record.payload);
-        } catch (error) {
-          return `Unable to decode: ${JSON.stringify(record)}`;
-        }
-      });
-      addLog(`NDEF Records: ${JSON.stringify(ndefRecords)}`);
-    }
-  };
-
-  const clearLogs = () => {
-    setLogs([]);
-  };
-  
   if (hasNfc === null) {
     return (
       <View style={styles.container}>
@@ -144,6 +156,9 @@ export default function NFCScreen (){
     return (
       <View style={styles.container}>
         <Text style={styles.errorText}>NFC is not supported on this device</Text>
+        <TouchableOpacity style={styles.button} onPress={() => navigation.goBack()}>
+          <Text style={styles.buttonText}>Go Back</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -155,69 +170,66 @@ export default function NFCScreen (){
         <TouchableOpacity style={styles.button} onPress={() => NfcManager.goToNfcSetting()}>
           <Text style={styles.buttonText}>Open NFC Settings</Text>
         </TouchableOpacity>
+        <TouchableOpacity style={[styles.button, styles.secondaryButton]} onPress={() => navigation.goBack()}>
+          <Text style={styles.buttonText}>Go Back</Text>
+        </TouchableOpacity>
       </View>
     );
   }
   
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>NFC Reader</Text>
-      <View style={styles.buttonContainer}>
-        <TouchableOpacity 
-          style={[styles.button, isReading && styles.buttonDisabled]} 
-          onPress={startReading}
-          disabled={isReading}
-        >
-          <Text style={styles.buttonText}>
-            {isReading ? 'Reading...' : 'Start Reading'}
+    <ScrollView>
+      <View style={styles.container}>
+        <Text style={styles.title}>RFID Login</Text>
+        
+        {/* Login Section */}
+        <View style={styles.loginSection}>
+          <Text style={styles.sectionTitle}>Tap Your RFID Card to Login</Text>
+          <Text style={styles.instructions}>
+            Hold your RFID card near the back of your device to login automatically.
           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity 
-          style={[styles.button, styles.stopButton, !isReading && styles.buttonDisabled]} 
-          onPress={stopReading}
           
-          disabled={!isReading}
-        >
-          <Text style={styles.buttonText}>Stop Reading</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.button, styles.clearButton]} 
-          onPress={clearLogs}
-        >
-          <Text style={styles.buttonText}>Clear Logs</Text>
-        </TouchableOpacity>
-      </View>
-      
-      {tag && (
-        <View style={styles.tagInfo}>
-          <Text style={styles.sectionTitle}>Tag Information:</Text>
-          <ScrollView style={styles.tagData}>
-            {(() => {
-              const tagId = (tag as {id: string}).id;
-              // Find employee once instead of multiple times
-              const employee = state.data.find(emp => emp.uid === tagId);
-              
-              return (
-                <Text>
-                  {tagId} - {employee 
-                    ? `${employee.first_name} ${employee.last_name} - ${employee.phone_number}`
-                    : 'Unknown Employee'
-                  }
-                </Text>
-              );
-            })()}
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity 
+              style={[styles.button, isReading && styles.buttonDisabled]} 
+              onPress={startReading}
+              disabled={isReading}
+            >
+              <Text style={styles.buttonText}>
+                {isReading ? 'Reading... Tap RFID Card' : 'Start RFID Login'}
+              </Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={[styles.button, styles.secondaryButton]} 
+              onPress={() => navigation.navigate('Login')}
+            >
+              <Text style={styles.buttonText}>Login with Email Instead</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={[styles.button, styles.outlineButton]} 
+              onPress={() => navigation.goBack()}
+            >
+              <Text style={styles.outlineButtonText}>Back to Main Login</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Logs Section */}
+        <View style={styles.logsSection}>
+          <Text style={styles.sectionTitle}>Activity Log</Text>
+          <TouchableOpacity style={[styles.button, styles.clearButton]} onPress={() => setLogs([])}>
+            <Text style={styles.buttonText}>Clear Logs</Text>
+          </TouchableOpacity>
+          <ScrollView style={styles.logs}>
+            {logs.map((log, index) => (
+              <Text key={index} style={styles.logText}>{log}</Text>
+            ))}
           </ScrollView>
         </View>
-      )}
-      
-      <View style={styles.logsContainer}>
-        <Text style={styles.sectionTitle}>Logs:</Text>
-        <ScrollView style={styles.logs}>
-          {logs.map((log, index) => (
-            <Text key={index} style={styles.logText}>{log}</Text>
-          ))}
-        </ScrollView>
       </View>
-    </View>
+    </ScrollView>
   );
 };
 
@@ -234,67 +246,78 @@ const styles = StyleSheet.create({
     marginVertical: 20,
     color: '#333',
   },
-  errorText: {
-    color: 'red',
-    textAlign: 'center',
-    fontSize: 16,
-    marginVertical: 20,
-  },
-  buttonContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
+  loginSection: {
     marginBottom: 20,
-    flexWrap: 'wrap',
-  },
-  button: {
-    backgroundColor: '#007AFF',
-    padding: 15,
-    borderRadius: 8,
-    minWidth: 100,
-    alignItems: 'center',
-    margin: 5,
-  },
-  stopButton: {
-    backgroundColor: '#FF3B30',
-  },
-  clearButton: {
-    backgroundColor: '#8E8E93',
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-  },
-  buttonText: {
-    color: 'white',
-    fontWeight: 'bold',
-  },
-  tagInfo: {
-    flex: 1,
-    marginBottom: 20,
-  },
-  logsContainer: {
-    flex: 1,
+    padding: 20,
+    backgroundColor: 'white',
+    borderRadius: 10,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     marginBottom: 10,
     color: '#333',
+    textAlign: 'center',
   },
-  tagData: {
-    backgroundColor: 'white',
-    padding: 10,
-    borderRadius: 8,
-    maxHeight: 200,
+  instructions: {
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 20,
+    lineHeight: 22,
+  },
+  buttonContainer: {
+    gap: 10,
+  },
+  button: {
+    backgroundColor: '#007AFF',
+    padding: 15,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  secondaryButton: {
+    backgroundColor: '#34C759',
+  },
+  outlineButton: {
+    backgroundColor: 'transparent',
+    borderWidth: 2,
+    borderColor: '#007AFF',
+  },
+  clearButton: {
+    backgroundColor: '#8E8E93',
+  },
+  buttonDisabled: {
+    backgroundColor: '#CCCCCC',
+  },
+  buttonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  outlineButtonText: {
+    color: '#007AFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  logsSection: {
+    marginBottom: 20,
   },
   logs: {
     backgroundColor: 'white',
     padding: 10,
     borderRadius: 8,
-    flex: 1,
+    maxHeight: 200,
   },
   logText: {
     fontSize: 12,
     fontFamily: 'monospace',
     marginBottom: 5,
+    color: '#666',
+  },
+  errorText: {
+    color: 'red',
+    textAlign: 'center',
+    fontSize: 16,
+    marginVertical: 20,
   },
 });
