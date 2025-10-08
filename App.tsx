@@ -30,9 +30,7 @@ function AppNavigator() {
   return (
     <Stack.Navigator>
       {user ? (
-        // User is logged in
         isAdmin ? (
-          // Admin user - show ProfileScreen and NFC Management
           <>
             <Stack.Screen 
               name="Profile" 
@@ -49,7 +47,6 @@ function AppNavigator() {
             />
           </>
         ) : isEmployee ? (
-          // Employee user - show ProfileScreen only (no NFC management access)
           <>
             <Stack.Screen 
               name="Profile" 
@@ -59,7 +56,6 @@ function AppNavigator() {
           </>
         ) : null
       ) : (
-        // No user logged in
         <>
           <Stack.Screen 
             name="Login" 
@@ -84,7 +80,8 @@ function AppNavigator() {
             component={NFCRegister} 
             options={{ 
               title: 'Register RFID Card',
-              headerBackTitle: 'Back'
+              headerBackTitle: 'Back',
+              headerShown: false,
             }}
           />
         </>

@@ -38,7 +38,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | Employee | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Helper properties
   const isAdmin = user?.type === 'user';
   const isEmployee = user?.type === 'employee';
 

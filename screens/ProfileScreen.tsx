@@ -1,12 +1,5 @@
 import React from 'react';
-import {
-  View,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  Alert,
-} from 'react-native';
+import {View,StyleSheet,Text,TouchableOpacity,ScrollView,Alert,} from 'react-native';
 import { useAuth } from '../context/AuthContext';
 
 export default function ProfileScreen({ navigation }: { navigation: any }) {
@@ -33,14 +26,12 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     navigation.navigate('NFCScreen');
   };
 
-  // Format user data for display
   const formatUserData = () => {
     if (!user) return [];
     
     const data = [];
     
     if (isAdmin) {
-      // Admin user data
       data.push(
         { label: 'User Type', value: 'Administrator' },
         { label: 'User ID', value: user.id.toString() },
@@ -48,8 +39,10 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
         { label: 'Account Type', value: user.type }
       );
       
+      if (user.created_at) {
+        data.push({ label: 'Created At', value: new Date(user.created_at).toLocaleString() });
+      }
     } else if (isEmployee) {
-      // Employee user data
       const employee = user as any;
       data.push(
         { label: 'User Type', value: 'Employee' },

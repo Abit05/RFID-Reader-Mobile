@@ -1,15 +1,5 @@
 import React, { useState } from 'react';
-import {
-  View,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  TextInput,
-  Alert,
-  ActivityIndicator,
-  ScrollView,
-} from 'react-native';
-import { useAuth } from '../context/AuthContext';
+import {View,StyleSheet,Text,TouchableOpacity,TextInput,Alert,ActivityIndicator,ScrollView,} from 'react-native';
 import { API_CONFIG, ENDPOINTS } from '../services/api';
 
 export default function RegisterScreen({ navigation }: { navigation: any }) {
@@ -19,88 +9,10 @@ export default function RegisterScreen({ navigation }: { navigation: any }) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [registrationType, setRegistrationType] = useState<'admin' | 'employee'>('admin');
-  const { login } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleRegister = async () => {
-    // Common validations
-    if (!email || !password || !confirmPassword) {
-      Alert.alert('Error', 'Please fill in all fields');
-      return;
-    }
-
-    if (!email.includes('@')) {
-      Alert.alert('Error', 'Please enter a valid email address');
-      return;
-    }
-
-    if (password.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters long');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
-      return;
-    }
-
-    // Employee-specific validations
-    if (registrationType === 'employee' && (!firstName.trim() || !lastName.trim())) {
-      Alert.alert('Error', 'Please enter both first and last name for employee registration');
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
-      if (registrationType === 'admin') {
-        // Admin registration
-        const response = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.AUTH.REGISTER}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            email: email.trim().toLowerCase(),
-            password: password,
-          }),
-        });
-
-        const data = await response.json();
-
-        if (response.ok) {
-          await login(data.token, { ...data.user, type: 'user' });
-          Alert.alert('Success', 'Admin account created successfully!');
-        } else {
-          Alert.alert('Registration Failed', data.error || 'Something went wrong');
-        }
-      } else {
-        // Employee registration - redirect to NFC screen
-        Alert.alert(
-          'Employee Registration',
-          'Employee accounts should be registered through the RFID Management screen where you can assign an RFID card to the employee.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { 
-              text: 'Go to RFID Management', 
-              onPress: () => navigation.navigate('NFCScreen')
-            },
-          ]
-        );
-      }
-    } catch (error) {
-      console.error('Registration error:', error);
-      Alert.alert(
-        'Connection Error', 
-        'Failed to connect to server. Please check your connection.'
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Simplified employee registration without immediate login
-  const handleQuickEmployeeSetup = async () => {
     if (!email || !password || !confirmPassword || !firstName.trim() || !lastName.trim()) {
       Alert.alert('Error', 'Please fill in all fields');
       return;
@@ -123,7 +35,6 @@ export default function RegisterScreen({ navigation }: { navigation: any }) {
 
     setIsLoading(true);
     try {
-      // Generate a temporary UID for employees without RFID
       const tempUid = `TEMP_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
       
       const response = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.EMPLOYEES.REGISTER_WITH_EMAIL}`, {
@@ -143,7 +54,6 @@ export default function RegisterScreen({ navigation }: { navigation: any }) {
       const data = await response.json();
 
       if (response.ok) {
-        // Don't try to login automatically - just show success
         Alert.alert(
           'Success', 
           `Employee ${firstName} ${lastName} registered successfully!\n\nThey can now login with their email and password.`,
@@ -151,7 +61,6 @@ export default function RegisterScreen({ navigation }: { navigation: any }) {
             { 
               text: 'OK', 
               onPress: () => {
-                // Clear form and go to login
                 setEmail('');
                 setPassword('');
                 setConfirmPassword('');
@@ -181,77 +90,39 @@ export default function RegisterScreen({ navigation }: { navigation: any }) {
     <ScrollView contentContainerStyle={styles.scrollContainer}>
       <View style={styles.container}>
         <View style={styles.subcontainer}>
-          <Text style={styles.title}>Create Account</Text>
-
-          {/* Registration Type Toggle */}
-          <View style={styles.typeToggle}>
-            <TouchableOpacity 
-              style={[
-                styles.typeButton, 
-                registrationType === 'admin' && styles.typeButtonActive
-              ]}
-              onPress={() => setRegistrationType('admin')}
-            >
-              <Text style={[
-                styles.typeButtonText,
-                registrationType === 'admin' && styles.typeButtonTextActive
-              ]}>
-                Admin Account
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={[
-                styles.typeButton, 
-                registrationType === 'employee' && styles.typeButtonActive
-              ]}
-              onPress={() => setRegistrationType('employee')}
-            >
-              <Text style={[
-                styles.typeButtonText,
-                registrationType === 'employee' && styles.typeButtonTextActive
-              ]}>
-                Employee Account
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={styles.title}>Create Employee Account</Text>
 
           <Text style={styles.registrationNote}>
-            {registrationType === 'admin' 
-              ? 'Create an administrator account to manage the system'
-              : 'Create an employee account with email authentication'
-            }
+            Create an employee account with email authentication
           </Text>
 
-          {/* Employee-specific fields */}
-          {registrationType === 'employee' && (
-            <>
-              <Text style={styles.label}>First Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter first name"
-                placeholderTextColor='#666'
-                value={firstName}
-                onChangeText={setFirstName}
-                autoCapitalize="words"
-              />
+          <Text style={styles.label}>First Name * 
+          <Text style={styles.Note}> (if you have more than 2 words just put one word in first name )</Text>
+          </Text> 
+          <TextInput
+            style={styles.input}
+            placeholder="Enter first name"
+            placeholderTextColor='#000'
+            value={firstName}
+            onChangeText={setFirstName}
+            autoCapitalize="words"
+          />
 
-              <Text style={styles.label}>Last Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter last name"
-                placeholderTextColor='#666'
-                value={lastName}
-                onChangeText={setLastName}
-                autoCapitalize="words"
-              />
-            </>
-          )}
+          <Text style={styles.label}>Last Name *</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Enter last name"
+            placeholderTextColor='#000'
+            value={lastName}
+            onChangeText={setLastName}
+            autoCapitalize="words"
+          />
 
           <Text style={styles.label}>Email *</Text>
           <TextInput
             style={styles.input}
             placeholder="Enter your email"
-            placeholderTextColor='#666'
+            placeholderTextColor='#000'
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
@@ -260,58 +131,62 @@ export default function RegisterScreen({ navigation }: { navigation: any }) {
           />
 
           <Text style={styles.label}>Password *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Create password (min. 6 characters)"
-            placeholderTextColor='#666'
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoComplete="password-new"
-          />
-
-          <Text style={styles.label}>Confirm Password *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Confirm your password"
-            placeholderTextColor='#666'
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            secureTextEntry
-            autoComplete="password-new"
-          />
-
-          {registrationType === 'employee' ? (
-            <>
-              <TouchableOpacity
-                style={[styles.button, styles.employeeButton, isLoading && styles.buttonDisabled]}
-                onPress={handleQuickEmployeeSetup}
-                disabled={isLoading}>
-                {isLoading ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.buttonText}>Create Employee Account</Text>
-                )}
-              </TouchableOpacity>
-              
-              <TouchableOpacity
-                style={[styles.button, styles.nfcButton]}
-                onPress={() => navigation.navigate('NFCRegister')}>
-                <Text style={styles.buttonText}>Register with RFID Card Instead</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
+          <View style={styles.passwordContainer}>
+            <TextInput
+              style={styles.passwordInput}
+              placeholder="Create password"
+              placeholderTextColor='#000'
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry = {!showPassword}
+              autoComplete="password-new"
+            />
             <TouchableOpacity
-              style={[styles.button, styles.adminButton, isLoading && styles.buttonDisabled]}
-              onPress={handleRegister}
-              disabled={isLoading}>
-              {isLoading ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.buttonText}>Create Admin Account</Text>
-              )}
+              style={styles.showPasswordButton}
+              onPress={() => setShowPassword(!showPassword)}
+            >
+              <Text style={styles.showPasswordText}>
+                {showPassword ? 'Hide' : 'Show'}
+              </Text>
             </TouchableOpacity>
-          )}
+          </View>
+          <Text style={styles.label}>Confirm Password *</Text>
+          <View style ={styles.passwordContainer}>
+            <TextInput
+              style={styles.passwordInput}
+              placeholder="Confirm your password"
+              placeholderTextColor='#000'
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              secureTextEntry={!showConfirmPassword}
+              autoComplete="password-new"
+            />
+            <TouchableOpacity
+              style={styles.showPasswordButton}
+              onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+            >
+              <Text style={styles.showPasswordText}>
+                {showConfirmPassword ? 'Hide' : 'Show'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.button, styles.employeeButton, isLoading && styles.buttonDisabled]}
+            onPress={handleRegister}
+            disabled={isLoading}>
+            {isLoading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.buttonText}>Create Employee Account</Text>
+            )}
+          </TouchableOpacity>
+          
+          <TouchableOpacity
+            style={[styles.button, styles.nfcButton]}
+            onPress={() => navigation.navigate('NFCRegister')}>
+            <Text style={styles.buttonText}>Register with RFID Card Instead</Text>
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.switchButton}
@@ -351,32 +226,15 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: '#333',
   },
-  typeToggle: {
-    flexDirection: 'row',
-    marginBottom: 15,
-    backgroundColor: '#f0f0f0',
-    borderRadius: 10,
-    padding: 4,
-  },
-  typeButton: {
-    flex: 1,
-    padding: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  typeButtonActive: {
-    backgroundColor: '#007AFF',
-  },
-  typeButtonText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#666',
-  },
-  typeButtonTextActive: {
-    color: 'white',
-    fontWeight: 'bold',
-  },
   registrationNote: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 20,
+    fontStyle: 'italic',
+    lineHeight: 18,
+  },
+  Note: {
     fontSize: 14,
     color: '#666',
     textAlign: 'center',
@@ -392,7 +250,7 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 2,
-    borderColor: '#ddd',
+    borderColor: '#000',
     color: '#333',
     borderRadius: 10,
     padding: 15,
@@ -405,9 +263,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     marginBottom: 15,
-  },
-  adminButton: {
-    backgroundColor: '#34C759',
   },
   employeeButton: {
     backgroundColor: '#007AFF',
@@ -431,5 +286,28 @@ const styles = StyleSheet.create({
     color: '#007AFF',
     fontSize: 16,
     textDecorationLine: 'underline',
+  },
+  showPasswordButton: {
+    padding: 15,
+    paddingLeft: 10,
+  },
+  showPasswordText: {
+    color: '#007AFF',
+    fontWeight: '600',
+  },
+  passwordContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#000',
+    borderRadius: 10,
+    marginBottom: 20,
+    backgroundColor: 'white',
+  },
+  passwordInput: {
+    flex: 1,
+    padding: 15,
+    fontSize: 16,
+    color : '#000',
   },
 });

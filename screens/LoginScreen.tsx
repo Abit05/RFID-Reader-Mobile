@@ -4,59 +4,41 @@ import { useAuth } from '../context/AuthContext';
 import { API_CONFIG, ENDPOINTS } from '../services/api';
 
 export default function LoginScreen({ navigation }: { navigation: any }) {
-    const [email, setEmail] = useState('');
+    const [loginIdentifier, setLoginIdentifier] = useState('');
     const [password, setPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const { login, employeeLogin } = useAuth();
+    const { employeeLogin } = useAuth();
+    const [showPassword, setShowPassword] = useState(false);
 
     const handleAuth = async () => {
-        if (!email || !password) {
-            Alert.alert('Error', 'Please enter both email and password');
+        if (!loginIdentifier || !password) {
+            Alert.alert('Error', 'Please enter both username/email and password');
             return;
         }
 
         setIsLoading(true);
 
         try {
-            // Try admin login first
-            const adminResponse = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.AUTH.LOGIN}`, {
+            const emailResponse = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.AUTH.EMPLOYEE_LOGIN}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({
-                    email: email.trim().toLowerCase(),
+                    email: loginIdentifier.trim().toLowerCase(),
                     password: password
                 }),
             });
 
-            if (adminResponse.ok) {
-                const adminData = await adminResponse.json();
-                await login(adminData.token, { ...adminData.user, type: 'user' });
-                Alert.alert('Success', 'Admin login successful!');
+            const employeeData = await emailResponse.json();
+
+            if (emailResponse.ok) {
+                await employeeLogin(employeeData.token, { ...employeeData.employee, type: 'employee' });
+                Alert.alert('Success', `Welcome ${employeeData.employee.first_name} ${employeeData.employee.last_name}!`);
                 return;
             }
 
-            // If admin login fails, try employee login
-            const employeeResponse = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.AUTH.EMPLOYEE_LOGIN}`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    email: email.trim().toLowerCase(),
-                    password: password
-                }),
-            });
-
-            if (employeeResponse.ok) {
-                const employeeData = await employeeResponse.json();
-                await employeeLogin(employeeData.token, { ...employeeData.employee, type: 'employee' });
-                Alert.alert('Success', `Welcome ${employeeData.employee.first_name}!`);
-            } else {
-                const employeeError = await employeeResponse.json();
-                Alert.alert('Login Failed', employeeError.error || 'Invalid email or password');
-            }
+            await tryLoginWithNameCombination();
         } catch (error) {
             console.error('Login error:', error);
             Alert.alert(
@@ -68,31 +50,84 @@ export default function LoginScreen({ navigation }: { navigation: any }) {
         }
     };
 
+    const tryLoginWithNameCombination = async () => {
+        const nameParts = loginIdentifier.trim().split(/\s+/);
+        
+        if (nameParts.length >= 2) {
+            const firstName = nameParts[0].toLowerCase();
+            const lastName = nameParts.slice(1).join(' ').toLowerCase();
+
+            try {
+                const employeeResponse = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.AUTH.EMPLOYEE_LOGIN}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        first_name: firstName,
+                        last_name: lastName,
+                        password: password
+                    }),
+                });
+
+                if (employeeResponse.ok) {
+                    const employeeData = await employeeResponse.json();
+                    await employeeLogin(employeeData.token, { ...employeeData.employee, type: 'employee' });
+                    Alert.alert('Success', `Welcome ${employeeData.employee.first_name}!`);
+                    return true;
+                } else {
+                    const errorData = await employeeResponse.json();
+                    Alert.alert('Login Failed', errorData.error || 'Invalid email/username or password');
+                    return false;
+                }
+            } catch (error) {
+                console.error('Name login error:', error);
+                Alert.alert('Login Failed', 'Invalid email/username or password');
+                return false;
+            }
+        } else {
+            Alert.alert('Login Failed', 'Invalid email/username or password');
+            return false;
+        }
+    };
+
     return (
         <View style={styles.container}>
             <View style={styles.subcontainer}>
                 <Text style={styles.title}>Login</Text>
                 
-                <Text style={styles.label}>Email</Text>
+                <Text style={styles.label}>Email or Username</Text>
                 <TextInput
                     style={styles.input}
-                    placeholder="Enter your email"
-                    value={email}
-                    onChangeText={setEmail}
+                    placeholder="Enter your Email or Your Name"
+                    value={loginIdentifier}
+                    onChangeText={setLoginIdentifier}
                     autoCapitalize="none"
-                    keyboardType="email-address"
-                    autoComplete="email"
+                    keyboardType="default"
+                    autoComplete="username"
+                    placeholderTextColor='#000'
                 />
 
                 <Text style={styles.label}>Password</Text>
-                <TextInput
-                    style={styles.input}
-                    placeholder="Enter your password"
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry
-                    autoComplete="password"
-                />
+                <View style={styles.passwordContainer}>
+                    <TextInput
+                        style={styles.passwordInput}
+                        placeholder="Enter your password"
+                        value={password}
+                        onChangeText={setPassword}
+                        secureTextEntry={!showPassword}
+                        autoComplete="password"
+                        placeholderTextColor='#000'
+                    />
+                    <TouchableOpacity
+                        style={styles.showPasswordButton}
+                        onPress={() => setShowPassword(!showPassword)}
+                    >
+                        <Text style={styles.showPasswordText}>
+                            {showPassword ? 'Hide' : 'Show'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
                 
                 <TouchableOpacity
                     style={[styles.button, isLoading && styles.buttonDisabled]}
@@ -107,22 +142,22 @@ export default function LoginScreen({ navigation }: { navigation: any }) {
                     )}
                 </TouchableOpacity>
 
-                <TouchableOpacity 
-                    style={styles.switchButton}
-                    onPress={() => navigation.navigate("Register")}>
-                    <Text style={styles.switchText}>
-                        Don't have an account? Register as Admin
-                    </Text>
-                </TouchableOpacity>
-
                 <TouchableOpacity
                     style={[styles.button, styles.nfcButton]}
                     onPress={() => navigation.navigate("NFCLogin")}>
                     <Text style={styles.buttonText}> Login With RFID Card </Text>
                 </TouchableOpacity>
 
+                <TouchableOpacity 
+                    style={styles.switchButton}
+                    onPress={() => navigation.navigate("Register")}>
+                    <Text style={styles.switchText}>
+                        Don't have an account? Register as employee
+                    </Text>
+                </TouchableOpacity>
+
                 <Text style={styles.note}>
-                    Note: This login works for both administrators and employees.
+                    Note: You can login using your email Your Name.
                 </Text>
             </View>
         </View>
@@ -144,6 +179,29 @@ const styles = StyleSheet.create({
         maxWidth: 400,
         alignItems: 'stretch',
     },
+    passwordContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderWidth: 2,
+        borderColor: '#000',
+        borderRadius: 10,
+        marginBottom: 15,
+        backgroundColor: 'white',
+    },
+    passwordInput: {
+        flex: 1,
+        padding: 15,
+        fontSize: 16,
+        color: '#000',
+    },
+    showPasswordButton: {
+        padding: 15,
+        paddingLeft: 10,
+    },
+    showPasswordText: {
+        color: '#007AFF',
+        fontWeight: '600',
+    },
     title: {
         fontSize: 28,
         fontWeight: "bold",
@@ -159,10 +217,10 @@ const styles = StyleSheet.create({
     },
     input: {
         borderWidth: 2,
-        borderColor: '#ddd',
+        borderColor: '#000',
         borderRadius: 10,
         padding: 15,
-        marginBottom: 20,
+        marginBottom: 10,
         backgroundColor: 'white',
         fontSize: 16,
     },
@@ -171,7 +229,7 @@ const styles = StyleSheet.create({
         padding: 15,
         borderRadius: 10,
         alignItems: 'center',
-        marginBottom: 15,
+        marginBottom: 2,
     },
     nfcButton: {
         backgroundColor: '#FF9500',
@@ -193,6 +251,7 @@ const styles = StyleSheet.create({
         color: '#007AFF',
         fontSize: 16,
         textDecorationLine: 'underline',
+        marginTop: 20,
     },
     note: {
         fontSize: 12,

@@ -7,25 +7,29 @@ import {
   TouchableOpacity,
   Alert,
   ScrollView,
+  ActivityIndicator
 } from 'react-native';
 import NfcManager, { NfcEvents } from 'react-native-nfc-manager';
-import { useAuth } from '../context/AuthContext';
 import { API_CONFIG, ENDPOINTS } from '../services/api';
 
 export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
-  const { getAuthHeaders } = useAuth();
-  
   const [formData, setFormData] = useState({
     first_name: '',
     last_name: '',
+    email: '',
+    password: '',
   });
   const [isLoading, setIsLoading] = useState(false);
   const [scannedUid, setScannedUid] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [hasNfc, setHasNfc] = useState<boolean | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [isCheckingUid, setIsCheckingUid] = useState(false);
+  const [uidStatus, setUidStatus] = useState<'available' | 'taken' | null>(null);
 
-  // Convert UID to string format
   const convertUidToString = (uid: any): string => {
     try {
       if (typeof uid === 'string') {
@@ -43,7 +47,75 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
     }
   };
 
-  // Check NFC support
+  // Function to check if UID is already registered using your CHECK_UID endpoint
+// Updated checkUidAvailability function with better error handling
+  const checkUidAvailability = async (uid: string): Promise<boolean> => {
+    try {
+      setIsCheckingUid(true);
+      
+      console.log('Checking UID availability:', uid);
+      
+      const response = await fetch(
+        `${API_CONFIG.BASE_URL}${ENDPOINTS.EMPLOYEES.CHECK_UID}?uid=${encodeURIComponent(uid)}`, 
+        {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      console.log('UID check response status:', response.status);
+      console.log('UID check response headers:', response.headers);
+
+      // Get the response text to see what the server is returning
+      const responseText = await response.text();
+      console.log('UID check response text:', responseText);
+
+      let responseData;
+      try {
+        responseData = responseText ? JSON.parse(responseText) : {};
+        console.log('UID check response data:', responseData);
+      } catch (parseError) {
+        console.error('Error parsing response JSON:', parseError);
+        responseData = { error: 'Invalid JSON response' };
+      }
+
+      if (response.status === 500) {
+        console.error('Server error (500) details:', responseData);
+        Alert.alert(
+          'Server Error', 
+          `UID check service is temporarily unavailable. Error: ${responseData.error || 'Internal server error'}\n\nProceeding with registration - backend will validate UID uniqueness.`,
+          [{ text: 'OK' }]
+        );
+        return true; // Allow proceeding, backend will validate
+      }
+
+      if (response.ok) {
+        return responseData.available === true;
+      } else {
+        console.error('Error checking UID:', response.status, responseData);
+        // For other errors, allow proceeding with warning
+        Alert.alert(
+          'Warning', 
+          `Cannot verify UID availability (${response.status}). Proceeding with registration - backend will validate.`,
+          [{ text: 'OK' }]
+        );
+        return true;
+      }
+    } catch (error) {
+      console.error('Network error checking UID:', error);
+      Alert.alert(
+        'Network Warning', 
+        'Cannot verify UID availability. Proceeding with registration - backend will validate uniqueness.',
+        [{ text: 'OK' }]
+      );
+      return true;
+    } finally {
+      setIsCheckingUid(false);
+    }
+  };
+
   useEffect(() => {
     const checkNfc = async () => {
       try {
@@ -66,7 +138,6 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
     };
   }, []);
 
-  // Start NFC scanning
   const startNFCScan = async () => {
     if (!hasNfc || !enabled) {
       Alert.alert('NFC Not Available', 'NFC is not supported or not enabled on this device.');
@@ -74,21 +145,53 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
     }
 
     setIsScanning(true);
+    setUidStatus(null); // Reset status when starting new scan
     
     try {
       await NfcManager.start();
       
-      // Register for tag discovery
-      NfcManager.setEventListener(NfcEvents.DiscoverTag, (tag: any) => {
+      NfcManager.setEventListener(NfcEvents.DiscoverTag, async (tag: any) => {
         console.log('Tag discovered:', tag);
         
         if (tag.id) {
           const uid = convertUidToString(tag.id);
-          setScannedUid(uid);
-          setIsScanning(false);
-          Alert.alert('RFID Card Scanned', `UID: ${uid}`);
+          console.log('Converted UID:', uid);
           
-          // Stop listening after successful scan
+          // Check if UID is available
+          const isAvailable = await checkUidAvailability(uid);
+          console.log('UID availability:', isAvailable);
+          
+          if (isAvailable) {
+            setScannedUid(uid);
+            setUidStatus('available');
+            Alert.alert(
+              'RFID Card Scanned Successfully', 
+              `UID: ${uid}\n\nThis card is available for registration.`,
+              [{ text: 'OK' }]
+            );
+          } else {
+            setUidStatus('taken');
+            Alert.alert(
+              'Card Already Registered', 
+              `UID: ${uid}\n\nThis RFID card is already registered to another employee. Please use a different card.`,
+              [
+                { 
+                  text: 'Try Another Card', 
+                  onPress: () => {
+                    setScannedUid(null);
+                    setUidStatus(null);
+                    // Optionally restart scanning automatically
+                    // startNFCScan();
+                  }
+                },
+                { text: 'Cancel', style: 'cancel' }
+              ]
+            );
+            // Don't set scannedUid if it's taken
+            return;
+          }
+          
+          setIsScanning(false);
           NfcManager.setEventListener(NfcEvents.DiscoverTag, null);
           NfcManager.unregisterTagEvent().catch(() => 0);
         }
@@ -99,7 +202,6 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
         setIsScanning(false);
       });
 
-      // Start tag discovery
       await NfcManager.registerTagEvent();
       
     } catch (error) {
@@ -109,44 +211,93 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
     }
   };
 
-  // Stop NFC scanning
   const stopNFCScan = async () => {
     try {
       NfcManager.setEventListener(NfcEvents.DiscoverTag, null);
       await NfcManager.unregisterTagEvent();
       setIsScanning(false);
+      setUidStatus(null);
     } catch (error) {
       console.error('Error stopping NFC scan:', error);
     }
   };
 
-  const handleRegister = async () => {
-    const { first_name, last_name } = formData;
+  const validateForm = () => {
+    const { first_name, last_name, email, password } = formData;
 
-    if (!first_name || !last_name) {
+    if (!first_name.trim() || !last_name.trim()) {
       Alert.alert('Error', 'Please enter both first and last name');
-      return;
+      return false;
+    }
+
+    if (!email) {
+      Alert.alert('Error', 'Please enter email address');
+      return false;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      Alert.alert('Error', 'Please enter a valid email address');
+      return false;
+    }
+
+    if (!password) {
+      Alert.alert('Error', 'Please enter password');
+      return false;
+    }
+
+    if (password.length < 6) {
+      Alert.alert('Error', 'Password must be at least 6 characters long');
+      return false;
+    }
+
+    if (!confirmPassword) {
+      Alert.alert('Error', 'Please confirm your password');
+      return false;
+    }
+
+    if (password !== confirmPassword) {
+      Alert.alert('Error', 'Passwords do not match');
+      return false;
     }
 
     if (!scannedUid) {
       Alert.alert('Error', 'Please scan an RFID card first');
+      return false;
+    }
+
+    if (uidStatus === 'taken') {
+      Alert.alert('Error', 'The scanned RFID card is already registered. Please scan a different card.');
+      return false;
+    }
+
+    if (uidStatus !== 'available') {
+      Alert.alert('Error', 'Please verify the RFID card availability first.');
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleRegister = async () => {
+    if (!validateForm()) {
       return;
     }
 
     setIsLoading(true);
 
     try {
-      const headers = await getAuthHeaders();
       const response = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.EMPLOYEES.BASE}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...headers,
         },
         body: JSON.stringify({
           uid: scannedUid,
-          first_name: first_name.trim(),
-          last_name: last_name.trim(),
+          first_name: formData.first_name.trim(),
+          last_name: formData.last_name.trim(),
+          email: formData.email.trim().toLowerCase(),
+          password: formData.password,
         }),
       });
 
@@ -155,7 +306,7 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
       if (response.ok) {
         Alert.alert(
           'Success', 
-          `Employee ${first_name} ${last_name} registered successfully with RFID card!`,
+          `Employee ${formData.first_name} ${formData.last_name} registered successfully with RFID card!`,
           [
             { 
               text: 'OK', 
@@ -165,28 +316,84 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
         );
         
         // Reset form
-        setFormData({ first_name: '', last_name: '' });
+        setFormData({ 
+          first_name: '', 
+          last_name: '', 
+          email: '', 
+          password: '' 
+        });
+        setConfirmPassword('');
         setScannedUid(null);
+        setUidStatus(null);
       } else {
-        if (data.error === 'UID_ALREADY_EXISTS') {
-          Alert.alert('Error', 'This RFID card is already registered to another employee.');
+        if (data.error === 'UID_ALREADY_EXISTS' || data.error?.includes('UID')) {
+          Alert.alert(
+            'Registration Failed', 
+            'This RFID card is already registered to another employee.',
+            [
+              { text: 'Rescan', onPress: () => {
+                setScannedUid(null);
+                setUidStatus(null);
+              }},
+              { text: 'OK', style: 'cancel' }
+            ]
+          );
+          setUidStatus('taken');
+        } else if (data.error === 'EMAIL_ALREADY_EXISTS' || data.error?.includes('email')) {
+          Alert.alert(
+            'Registration Failed', 
+            'This email address is already registered to another employee.',
+            [
+              { 
+                text: 'Change Email', 
+                onPress: () => {
+                  setFormData(prev => ({ ...prev, email: '' }));
+                }
+              },
+              { text: 'OK', style: 'cancel' }
+            ]
+          );
         } else {
-          Alert.alert('Registration Failed', data.error || 'Something went wrong');
+          Alert.alert(
+            'Registration Failed', 
+            data.error || 'Something went wrong. Please try again.',
+            [
+              { text: 'Try Again', onPress: () => {} },
+              { text: 'Cancel', style: 'cancel' }
+            ]
+          );
         }
+        
+        console.log('Registration error:', data.error);
       }
     } catch (error) {
       console.error('Registration error:', error);
-      Alert.alert('Error', 'Failed to register employee');
+      Alert.alert(
+        'Network Error', 
+        'Failed to connect to server. Please check your internet connection and try again.'
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
   const isFormValid = () => {
-    return formData.first_name.trim() && formData.last_name.trim() && scannedUid;
+    const { first_name, last_name, email, password } = formData;
+    return first_name.trim() && 
+           last_name.trim() && 
+           email.trim() && 
+           password.length >= 6 && 
+           confirmPassword &&
+           password === confirmPassword &&
+           scannedUid &&
+           uidStatus === 'available';
   };
 
-  // Show NFC not supported message
+  const clearScannedCard = () => {
+    setScannedUid(null);
+    setUidStatus(null);
+  };
+
   if (hasNfc === false) {
     return (
       <View style={styles.container}>
@@ -198,7 +405,6 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
     );
   }
 
-  // Show NFC not enabled message
   if (enabled === false) {
     return (
       <View style={styles.container}>
@@ -226,13 +432,20 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
           </Text>
           
           <TouchableOpacity
-            style={[styles.scanButton, isScanning && styles.buttonDisabled]}
+            style={[styles.scanButton, (isScanning || isCheckingUid) && styles.buttonDisabled]}
             onPress={startNFCScan}
-            disabled={isScanning}
+            disabled={isScanning || isCheckingUid}
           >
-            <Text style={styles.scanButtonText}>
-              {isScanning ? 'Scanning... Tap RFID Card' : scannedUid ? 'Rescan RFID Card' : 'Scan RFID Card'}
-            </Text>
+            {isCheckingUid ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator color="#fff" size="small" />
+                <Text style={styles.scanButtonText}>Checking UID...</Text>
+              </View>
+            ) : (
+              <Text style={styles.scanButtonText}>
+                {isScanning ? 'Scanning... Tap RFID Card' : scannedUid ? 'Rescan RFID Card' : 'Scan RFID Card'}
+              </Text>
+            )}
           </TouchableOpacity>
 
           {isScanning && (
@@ -245,9 +458,29 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
           )}
           
           {scannedUid && (
-            <View style={styles.uidDisplay}>
-              <Text style={styles.uidLabel}>Scanned UID:</Text>
+            <View style={[
+              styles.uidDisplay, 
+              uidStatus === 'available' && styles.uidAvailable,
+              uidStatus === 'taken' && styles.uidTaken
+            ]}>
+              <View style={styles.uidHeader}>
+                <Text style={styles.uidLabel}>Scanned UID:</Text>
+                <TouchableOpacity onPress={clearScannedCard} style={styles.clearButton}>
+                  <Text style={styles.clearButtonText}>Clear</Text>
+                </TouchableOpacity>
+              </View>
               <Text style={styles.uidValue}>{scannedUid}</Text>
+              <Text style={[
+                styles.uidStatus,
+                uidStatus === 'available' && styles.uidStatusAvailable,
+                uidStatus === 'taken' && styles.uidStatusTaken
+              ]}>
+                {uidStatus === 'available' 
+                  ? '✓ Available for registration' 
+                  : uidStatus === 'taken'
+                  ? '✗ Already registered to another employee'
+                  : '⏳ Checking availability...'}
+              </Text>
             </View>
           )}
         </View>
@@ -262,6 +495,7 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
           value={formData.first_name}
           onChangeText={(text) => setFormData(prev => ({ ...prev, first_name: text }))}
           autoCapitalize="words"
+          placeholderTextColor='#666'
         />
 
         <Text style={styles.label}>Last Name *</Text>
@@ -271,15 +505,75 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
           value={formData.last_name}
           onChangeText={(text) => setFormData(prev => ({ ...prev, last_name: text }))}
           autoCapitalize="words"
+          placeholderTextColor='#666'
         />
+
+        <Text style={styles.label}>Email *</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Enter email address"
+          value={formData.email}
+          onChangeText={(text) => setFormData(prev => ({ ...prev, email: text }))}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+          placeholderTextColor='#666'
+        />
+
+        <Text style={styles.label}>Password *</Text>
+        <View style={styles.passwordContainer}>
+          <TextInput
+            style={styles.passwordInput}
+            placeholder="Enter password (min. 6 characters)"
+            value={formData.password}
+            onChangeText={(text) => setFormData(prev => ({ ...prev, password: text }))}
+            secureTextEntry={!showPassword}
+            autoComplete="password-new"
+            placeholderTextColor='#666'
+          />
+          <TouchableOpacity
+            style={styles.showPasswordButton}
+            onPress={() => setShowPassword(!showPassword)}
+          >
+            <Text style={styles.showPasswordText}>
+              {showPassword ? 'Hide' : 'Show'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.passwordHint}>
+          Password must be at least 6 characters long
+        </Text>
+
+        <Text style={styles.label}>Confirm Password *</Text>
+        <View style={styles.passwordContainer}>
+          <TextInput
+            style={styles.passwordInput}
+            placeholder="Confirm your password"
+            placeholderTextColor='#666'
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry={!showConfirmPassword}
+            autoComplete="password-new"
+          />
+          <TouchableOpacity
+            style={styles.showPasswordButton}
+            onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+          >
+            <Text style={styles.showPasswordText}>
+              {showConfirmPassword ? 'Hide' : 'Show'}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         <TouchableOpacity
           style={[styles.registerButton, (!isFormValid() || isLoading) && styles.buttonDisabled]}
           onPress={handleRegister}
           disabled={!isFormValid() || isLoading}>
-          <Text style={styles.buttonText}>
-            {isLoading ? 'Registering...' : 'Register Employee with RFID'}
-          </Text>
+          {isLoading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.buttonText}>Register Employee with RFID</Text>
+          )}
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -293,10 +587,11 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
         <Text style={styles.noteTitle}>How to Register:</Text>
         <Text style={styles.noteText}>
           1. Tap "Scan RFID Card" and hold an RFID card near your device{'\n'}
-          2. Wait for the scan confirmation{'\n'}
-          3. Enter the employee's first and last name{'\n'}
-          4. Tap "Register Employee with RFID"{'\n'}
-          5. The employee can now login by tapping their RFID card
+          2. Wait for the scan confirmation and UID availability check{'\n'}
+          3. Only available cards (✓) can be registered{'\n'}
+          4. Enter the employee's information{'\n'}
+          5. Tap "Register Employee with RFID"{'\n'}
+          6. The employee can now login using RFID, email, or name
         </Text>
       </View>
     </ScrollView>
@@ -348,6 +643,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
+  loadingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   button: {
     backgroundColor: '#007AFF',
     padding: 15,
@@ -362,25 +662,63 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 16,
     fontWeight: 'bold',
+    marginLeft: 8,
   },
   uidDisplay: {
     backgroundColor: '#f8f9fa',
     padding: 15,
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: '#e9ecef',
     marginTop: 10,
+  },
+  uidAvailable: {
+    borderColor: '#34C759',
+    backgroundColor: '#F0FFF4',
+  },
+  uidTaken: {
+    borderColor: '#FF3B30',
+    backgroundColor: '#FFF0F0',
+  },
+  uidHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 5,
   },
   uidLabel: {
     fontSize: 14,
     color: '#666',
-    marginBottom: 5,
+    fontWeight: '600',
+  },
+  clearButton: {
+    padding: 4,
+    paddingHorizontal: 8,
+    backgroundColor: '#6c757d',
+    borderRadius: 4,
+  },
+  clearButtonText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: '600',
   },
   uidValue: {
     fontSize: 16,
     fontFamily: 'monospace',
     fontWeight: 'bold',
     color: '#007AFF',
+    marginBottom: 5,
+  },
+  uidStatus: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 5,
+  },
+  uidStatusAvailable: {
+    color: '#34C759',
+  },
+  uidStatusTaken: {
+    color: '#FF3B30',
   },
   label: {
     fontSize: 16,
@@ -390,12 +728,41 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 2,
-    borderColor: '#ddd',
+    borderColor: '#000',
     borderRadius: 10,
     padding: 15,
     marginBottom: 20,
     backgroundColor: 'white',
     fontSize: 16,
+  },
+  passwordContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#000',
+    borderRadius: 10,
+    marginBottom: 5,
+    backgroundColor: 'white',
+  },
+  passwordInput: {
+    flex: 1,
+    padding: 15,
+    fontSize: 16,
+    color: '#000'
+  },
+  showPasswordButton: {
+    padding: 15,
+    paddingLeft: 10,
+  },
+  showPasswordText: {
+    color: '#007AFF',
+    fontWeight: '600',
+  },
+  passwordHint: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: 20,
+    fontStyle: 'italic',
   },
   registerButton: {
     backgroundColor: '#34C759',
@@ -403,13 +770,15 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     marginBottom: 10,
+    marginTop: 10,
   },
   secondaryButton: {
     padding: 15,
     borderRadius: 10,
     alignItems: 'center',
     borderWidth: 2,
-    borderColor: '#8E8E93',
+    borderColor: '#007AFF',
+    backgroundColor: 'transparent',
   },
   buttonDisabled: {
     backgroundColor: '#CCCCCC',
@@ -420,7 +789,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   secondaryButtonText: {
-    color: '#8E8E93',
+    color: '#007AFF',
     fontSize: 16,
     fontWeight: 'bold',
   },

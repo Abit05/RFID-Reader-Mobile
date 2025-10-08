@@ -10,7 +10,6 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
   const [hasNfc, setHasNfc] = useState <boolean | null> (null);
   const [enabled, setEnabled] = useState <boolean | null> (null);
   const [isReading, setIsReading] = useState(false);
-  const [logs, setLogs] = useState<string[]>([]); 
 
   const convertUidToString = (uid: any): string => {
     try {
@@ -21,18 +20,13 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
       } else if (typeof uid === 'object' && uid.value) {
         return convertUidToString(uid.value);
       } else {
-        addLog(`UID format: ${typeof uid}, value: ${JSON.stringify(uid)}`);
         return String(uid);
       }
     } catch (error) {
-      addLog(`Error converting UID: ${error}`);
       return 'unknown';
     }
   };
 
-  const addLog = (message: string) => {
-    setLogs(prev => [`[${new Date().toLocaleTimeString()}] ${message}`, ...prev.slice(0, 9)]);
-  };  
 
   const getErrorMessage = (error : unknown): string => {
     if (error instanceof Error) return error.message;
@@ -42,8 +36,6 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
 
   const handleNFCLogin = async (uid: string) => {
     try {
-      addLog(`Attempting NFC login with UID: ${uid}`);
-      
       const response = await fetch(`${API_CONFIG.BASE_URL}${ENDPOINTS.AUTH.NFC_LOGIN}`, {
         method: 'POST',
         headers: {
@@ -56,10 +48,8 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
 
       if (response.ok) {
         await employeeLogin(data.token, { ...data.employee, type: 'employee' });
-        addLog(`NFC Login successful: ${data.employee.first_name} ${data.employee.last_name}`);
         Alert.alert('Success', `Welcome ${data.employee.first_name} ${data.employee.last_name}!`);
       } else {
-        addLog(`NFC Login failed: ${data.error}`);
         
         if (data.error.includes('not found')) {
           Alert.alert(
@@ -74,7 +64,6 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
         }
       }
     } catch (error) {
-      addLog(`NFC Login error: ${error}`);
       Alert.alert('Error', 'Failed to process NFC login');
     }
   };
@@ -82,12 +71,10 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
   const startReading = async () => {
     try {
       setIsReading(true);
-      addLog('Starting NFC reading for login...');
       
       await NfcManager.registerTagEvent();
       
       NfcManager.setEventListener(NfcEvents.DiscoverTag, (discoveredTag: TagEvent) => {
-        addLog('RFID tag discovered!');
         if (discoveredTag.id) {
           const uid = convertUidToString(discoveredTag.id);
           handleNFCLogin(uid);
@@ -96,7 +83,6 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
       });
 
       NfcManager.setEventListener(NfcEvents.SessionClosed, () => {
-        addLog('NFC session closed');
         setIsReading(false);
       });
 
@@ -111,7 +97,6 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
     try {
       await NfcManager.unregisterTagEvent();
       setIsReading(false);
-      addLog('Stopped NFC reading');
     } catch (error) {
       const errorMessage =  getErrorMessage(error);
       Alert.alert('Error', errorMessage);
@@ -127,7 +112,6 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
         if (supported) {
           const nfcEnabled = await NfcManager.isEnabled();
           setEnabled(nfcEnabled);
-          addLog(`NFC supported: ${supported}, enabled: ${nfcEnabled}`);
         }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
@@ -199,35 +183,9 @@ export default function NFCLoginScreen({ navigation }: { navigation: any }) {
                 {isReading ? 'Reading... Tap RFID Card' : 'Start RFID Login'}
               </Text>
             </TouchableOpacity>
-            
-            <TouchableOpacity 
-              style={[styles.button, styles.secondaryButton]} 
-              onPress={() => navigation.navigate('Login')}
-            >
-              <Text style={styles.buttonText}>Login with Email Instead</Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity 
-              style={[styles.button, styles.outlineButton]} 
-              onPress={() => navigation.goBack()}
-            >
-              <Text style={styles.outlineButtonText}>Back to Main Login</Text>
-            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Logs Section */}
-        <View style={styles.logsSection}>
-          <Text style={styles.sectionTitle}>Activity Log</Text>
-          <TouchableOpacity style={[styles.button, styles.clearButton]} onPress={() => setLogs([])}>
-            <Text style={styles.buttonText}>Clear Logs</Text>
-          </TouchableOpacity>
-          <ScrollView style={styles.logs}>
-            {logs.map((log, index) => (
-              <Text key={index} style={styles.logText}>{log}</Text>
-            ))}
-          </ScrollView>
-        </View>
       </View>
     </ScrollView>
   );
