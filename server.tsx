@@ -413,9 +413,8 @@ app.get('/employees', async (req, res) => {
     }
 });
 
-// Fix the check-uid endpoint
 app.get('/employees/check-uid', async (req, res) => {
-    const { uid } = req.query; // Change from req.params to req.query
+    const { uid } = req.query;
 
     if (!uid) {
         return res.status(400).json({ 
@@ -430,9 +429,8 @@ app.get('/employees/check-uid', async (req, res) => {
             [uid]
         );
 
-        // Return the format that frontend expects
         res.json({ 
-            available: rows.length === 0, // true if available, false if taken
+            available: rows.length === 0,
             found: rows.length > 0,
             uid: uid
         });

@@ -1,14 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  Alert,
-  ScrollView,
-  ActivityIndicator
-} from 'react-native';
+import {View,StyleSheet,Text,TextInput,TouchableOpacity,Alert,ScrollView, ActivityIndicator} from 'react-native';
 import NfcManager, { NfcEvents } from 'react-native-nfc-manager';
 import { API_CONFIG, ENDPOINTS } from '../services/api';
 
@@ -47,8 +38,6 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
     }
   };
 
-  // Function to check if UID is already registered using your CHECK_UID endpoint
-// Updated checkUidAvailability function with better error handling
   const checkUidAvailability = async (uid: string): Promise<boolean> => {
     try {
       setIsCheckingUid(true);
@@ -68,7 +57,6 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
       console.log('UID check response status:', response.status);
       console.log('UID check response headers:', response.headers);
 
-      // Get the response text to see what the server is returning
       const responseText = await response.text();
       console.log('UID check response text:', responseText);
 
@@ -88,14 +76,13 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
           `UID check service is temporarily unavailable. Error: ${responseData.error || 'Internal server error'}\n\nProceeding with registration - backend will validate UID uniqueness.`,
           [{ text: 'OK' }]
         );
-        return true; // Allow proceeding, backend will validate
+        return true; 
       }
 
       if (response.ok) {
         return responseData.available === true;
       } else {
         console.error('Error checking UID:', response.status, responseData);
-        // For other errors, allow proceeding with warning
         Alert.alert(
           'Warning', 
           `Cannot verify UID availability (${response.status}). Proceeding with registration - backend will validate.`,
@@ -145,7 +132,7 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
     }
 
     setIsScanning(true);
-    setUidStatus(null); // Reset status when starting new scan
+    setUidStatus(null); 
     
     try {
       await NfcManager.start();
@@ -157,7 +144,6 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
           const uid = convertUidToString(tag.id);
           console.log('Converted UID:', uid);
           
-          // Check if UID is available
           const isAvailable = await checkUidAvailability(uid);
           console.log('UID availability:', isAvailable);
           
@@ -180,14 +166,11 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
                   onPress: () => {
                     setScannedUid(null);
                     setUidStatus(null);
-                    // Optionally restart scanning automatically
-                    // startNFCScan();
                   }
                 },
                 { text: 'Cancel', style: 'cancel' }
               ]
             );
-            // Don't set scannedUid if it's taken
             return;
           }
           
@@ -315,7 +298,6 @@ export default function NFCRegisterScreen({ navigation }: { navigation: any }) {
           ]
         );
         
-        // Reset form
         setFormData({ 
           first_name: '', 
           last_name: '', 

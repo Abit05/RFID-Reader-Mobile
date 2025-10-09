@@ -28,7 +28,6 @@ type AuthContextType = {
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
   getAuthHeaders: () => Promise<HeadersInit_>;
-  isAdmin: boolean;
   isEmployee: boolean;
 };
 
@@ -38,7 +37,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | Employee | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const isAdmin = user?.type === 'user';
   const isEmployee = user?.type === 'employee';
 
   const login = async (token: string, userData: User) => {
@@ -111,7 +109,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       logout, 
       checkAuth,
       getAuthHeaders,
-      isAdmin,
       isEmployee
     }}>
       {children}

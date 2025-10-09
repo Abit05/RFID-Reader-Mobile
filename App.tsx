@@ -21,7 +21,7 @@ function LoadingScreen() {
 }
 
 function AppNavigator() {
-  const { user, isLoading, isAdmin, isEmployee } = useAuth();
+  const { user, isLoading, isEmployee } = useAuth();
 
   if (isLoading) {
     return <LoadingScreen />;
@@ -30,23 +30,7 @@ function AppNavigator() {
   return (
     <Stack.Navigator>
       {user ? (
-        isAdmin ? (
-          <>
-            <Stack.Screen 
-              name="Profile" 
-              component={ProfileScreen} 
-              options={{ headerShown: false }}
-            />
-            <Stack.Screen 
-              name="NFCScreen" 
-              component={NFCScreen} 
-              options={{ 
-                title: 'RFID Management',
-                headerBackTitle: 'Back'
-              }} 
-            />
-          </>
-        ) : isEmployee ? (
+        isEmployee ? (
           <>
             <Stack.Screen 
               name="Profile" 

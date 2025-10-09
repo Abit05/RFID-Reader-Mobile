@@ -2,8 +2,8 @@ import React from 'react';
 import {View,StyleSheet,Text,TouchableOpacity,ScrollView,Alert,} from 'react-native';
 import { useAuth } from '../context/AuthContext';
 
-export default function ProfileScreen({ navigation }: { navigation: any }) {
-  const { user, logout, isAdmin, isEmployee } = useAuth();
+export default function ProfileScreen() {
+  const { user, logout, isEmployee } = useAuth();
 
   const handleLogout = async () => {
     Alert.alert(
@@ -22,37 +22,20 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     );
   };
 
-  const handleNavigateToNFC = () => {
-    navigation.navigate('NFCScreen');
-  };
-
   const formatUserData = () => {
     if (!user) return [];
     
     const data = [];
     
-    if (isAdmin) {
-      data.push(
-        { label: 'User Type', value: 'Administrator' },
-        { label: 'User ID', value: user.id.toString() },
-        { label: 'Email', value: user.email },
-        { label: 'Account Type', value: user.type }
-      );
-      
-      if (user.created_at) {
-        data.push({ label: 'Created At', value: new Date(user.created_at).toLocaleString() });
-      }
-    } else if (isEmployee) {
+      if (isEmployee) {
       const employee = user as any;
       data.push(
-        { label: 'User Type', value: 'Employee' },
         { label: 'Employee ID', value: employee.id?.toString() || 'N/A' },
         { label: 'RFID UID', value: employee.uid || 'N/A' },
         { label: 'First Name', value: employee.first_name || 'N/A' },
         { label: 'Last Name', value: employee.last_name || 'N/A' },
         { label: 'Email', value: employee.email || 'Not set' },
         { label: 'Authentication Method', value: employee.auth_method === 'rfid' ? 'RFID Card' : 'Email/Password' },
-        { label: 'Account Type', value: employee.type }
       );
       
       if (employee.created_at) {
@@ -70,21 +53,12 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>
-          {isAdmin ? 'Admin Profile' : 'Employee Profile'}
+          { 'Employee Profile'}
         </Text>
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
           <Text style={styles.logoutButtonText}>Logout</Text>
         </TouchableOpacity>
       </View>
-
-      {/* Admin-only NFC Management Button */}
-      {isAdmin && (
-        <View style={styles.actionsContainer}>
-          <TouchableOpacity style={styles.nfcButton} onPress={handleNavigateToNFC}>
-            <Text style={styles.nfcButtonText}>RFID Management</Text>
-          </TouchableOpacity>
-        </View>
-      )}
 
       {/* User Data Display */}
       <ScrollView style={styles.content}>
@@ -103,24 +77,6 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
               <Text style={styles.dataValue}>{item.value}</Text>
             </View>
           ))}
-        </View>
-
-        {/* Quick Info */}
-        <View style={styles.infoCard}>
-          <Text style={styles.cardTitle}>Quick Info</Text>
-          <View style={styles.infoContent}>
-            <Text style={styles.infoText}>
-              {isAdmin 
-                ? 'You have administrator access to manage employees and RFID cards.' 
-                : 'You can login using your RFID card or email/password.'
-              }
-            </Text>
-            {isEmployee && (
-              <Text style={styles.infoNote}>
-                Note: Contact administrator to update your information.
-              </Text>
-            )}
-          </View>
         </View>
       </ScrollView>
     </View>

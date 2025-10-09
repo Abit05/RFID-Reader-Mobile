@@ -73,7 +73,7 @@ export default function LoginScreen({ navigation }: { navigation: any }) {
                 if (employeeResponse.ok) {
                     const employeeData = await employeeResponse.json();
                     await employeeLogin(employeeData.token, { ...employeeData.employee, type: 'employee' });
-                    Alert.alert('Success', `Welcome ${employeeData.employee.first_name}!`);
+                    Alert.alert('Success', `Welcome ${employeeData.employee.first_name} ${employeeData.employee.last_name}!`);
                     return true;
                 } else {
                     const errorData = await employeeResponse.json();
